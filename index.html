@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="StratIntel英語">
+  <meta name="theme-color" content="#0b1120">
+  <title>StratIntel English Coach — 英語発音・安全保障分析コーチ</title>
+
+  <link rel="manifest" href="./manifest.json?v=1">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png?v=1">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=1">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=1">
+
+  <link rel="stylesheet" href="./style.css?v=1">
+  <!-- PDFテキスト抽出用（オフラインでもアプリ本体は動作します） -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- ヘッダー -->
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="brand">
+          <div class="brand-badge">SI</div>
+          <div class="brand-text">
+            <h1>StratIntel English Coach</h1>
+            <p class="brand-sub">英語発音練習 ＆ 記事・PDF分析</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="btn-open-library" class="btn btn-ghost btn-sm" aria-label="保存済みライブラリを開く">
+            ライブラリ <span id="library-count-badge" class="pill-count">0</span>
+          </button>
+          <button type="button" id="btn-open-settings" class="btn btn-outline btn-sm" aria-label="設定を開く">
+            <span id="api-status-dot" class="status-dot status-demo"></span>
+            設定
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- APIキー未設定 / デモモード案内バナー -->
+    <div id="api-banner" class="notice-banner hidden" role="status">
+      <div class="notice-content">
+        <strong>APIキー未設定（デモモード）</strong>
+        <span>ご自身の Gemini API キーを設定画面から登録すると、実際のAI英文生成・発音評価が利用できます。</span>
+      </div>
+      <button type="button" id="btn-banner-settings" class="btn btn-primary btn-sm">設定を開く</button>
+    </div>
+
+    <!-- グローバル通知トースト -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- メインコンテンツ -->
+    <main class="main-container">
+      <!-- 入力ソース選択カード -->
+      <section class="card" aria-label="教材ソース選択">
+        <div class="tab-bar" role="tablist">
+          <button type="button" class="tab-btn active" data-source-tab="theme" role="tab" aria-selected="true">テーマ指定</button>
+          <button type="button" class="tab-btn" data-source-tab="daily" role="tab" aria-selected="false">厳選ブリーフィング</button>
+          <button type="button" class="tab-btn" data-source-tab="url" role="tab" aria-selected="false">URL / 本文</button>
+          <button type="button" class="tab-btn" data-source-tab="pdf" role="tab" aria-selected="false">PDF分析</button>
+        </div>
+
+        <!-- タブ1: テーマ指定 -->
+        <div id="source-panel-theme" class="source-panel active">
+          <label class="field-label" for="theme-input">学習テーマ（軍事・安全保障、ビジネス、日常会話など自由に入力）</label>
+          <input
+            type="text"
+            id="theme-input"
+            class="text-input"
+            placeholder="例：インド太平洋の抑止力、サプライチェーン強靭化、英語での自己紹介"
+          >
+          <div class="preset-chips" aria-label="おすすめテーマ">
+            <button type="button" class="chip" data-preset="Indo-Pacific maritime deterrence and alliance coordination">インド太平洋の海洋抑止</button>
+            <button type="button" class="chip" data-preset="Autonomous drones and electronic warfare in modern conflicts">自律型ドローンと電子戦</button>
+            <button type="button" class="chip" data-preset="Defense industrial base and semiconductor supply chain security">防衛産業基盤と半導体安保</button>
+            <button type="button" class="chip" data-preset="Self-introduction at an international security conference">国際会議での自己紹介</button>
+          </div>
+        </div>
+
+        <!-- タブ2: 厳選ブリーフィング (Daily 5) -->
+        <div id="source-panel-daily" class="source-panel">
+          <div class="daily-toolbar">
+            <p class="helper-text">CSIS / War on the Rocks / Defense News 等の最新トピックから選択して学習できます。</p>
+            <button type="button" id="btn-refresh-daily" class="btn btn-ghost btn-sm">更新</button>
+          </div>
+          <div id="daily-feed-list" class="daily-feed-list">
+            <div class="empty-state">「更新」を押すかタブを開くと本日のブリーフィングを読み込みます。</div>
+          </div>
+        </div>
+
+        <!-- タブ3: URL / 本文 -->
+        <div id="source-panel-url" class="source-panel">
+          <label class="field-label" for="url-input">英語記事のURL（CSIS / RAND / IISS / ニュース等）</label>
+          <div class="inline-row">
+            <input type="url" id="url-input" class="text-input" placeholder="https://www.csis.org/analysis/...">
+            <button type="button" id="btn-fetch-url" class="btn btn-outline">本文取得</button>
+          </div>
+          <p class="helper-text">有料記事や取得制限のあるサイトは、下の本文欄へ直接貼り付けて分析できます。</p>
+          <label class="field-label" for="article-paste-input">記事本文（自動取得または直接貼り付け）</label>
+          <textarea
+            id="article-paste-input"
+            class="textarea-input"
+            rows="5"
+            placeholder="英語記事の本文をここに貼り付けてください..."
+          ></textarea>
+        </div>
+
+        <!-- タブ4: PDF分析 -->
+        <div id="source-panel-pdf" class="source-panel">
+          <label class="field-label" for="pdf-file-input">PDFファイルを選択（CSISレポート等の英語資料）</label>
+          <div class="pdf-upload-box" id="pdf-drop-zone">
+            <input type="file" id="pdf-file-input" accept="application/pdf,.pdf" class="file-input">
+            <div class="pdf-upload-label">
+              <strong>PDFをタップして選択</strong>
+              <span id="pdf-file-status" class="helper-text">iPhoneの「ファイル」からも選択可能（スキャンPDFは最大4MB推奨）</span>
+            </div>
+          </div>
+          <div id="pdf-range-controls" class="pdf-range-row hidden">
+            <div class="range-field">
+              <label for="pdf-start-page">開始ページ</label>
+              <input type="number" id="pdf-start-page" class="text-input num-input" min="1" value="1">
+            </div>
+            <div class="range-field">
+              <label for="pdf-end-page">終了ページ</label>
+              <input type="number" id="pdf-end-page" class="text-input num-input" min="1" value="5">
+            </div>
+            <div class="range-info">
+              <span id="pdf-total-pages">全 0 ページ</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 共通オプション（長さ・スタイル・生成ボタン） -->
+        <div class="options-grid">
+          <div class="option-group">
+            <span class="field-label">英文の長さ</span>
+            <div class="segmented" role="radiogroup" aria-label="英文の長さ">
+              <label class="seg-item">
+                <input type="radio" name="passage-length" value="short">
+                <span>短め (2〜3文)</span>
+              </label>
+              <label class="seg-item">
+                <input type="radio" name="passage-length" value="medium" checked>
+                <span>普通 (4〜5文)</span>
+              </label>
+              <label class="seg-item">
+                <input type="radio" name="passage-length" value="long">
+                <span>長め (6〜8文)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="option-group">
+            <span class="field-label">形式</span>
+            <div class="segmented" role="radiogroup" aria-label="出力形式">
+              <label class="seg-item">
+                <input type="radio" name="passage-style" value="briefing" checked>
+                <span>ブリーフィング</span>
+              </label>
+              <label class="seg-item">
+                <input type="radio" name="passage-style" value="dialogue">
+                <span>議論・会話</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button type="button" id="btn-generate" class="btn btn-primary btn-lg btn-block">
+            教材と発音練習英文を作成
+          </button>
+        </div>
+        <div id="generate-error" class="inline-error hidden" role="alert"></div>
+      </section>
+
+      <!-- 学習ワークスペース（教材生成後に表示） -->
+      <section id="workspace-section" class="workspace hidden" aria-label="学習ワークスペース">
+        <!-- タイトル・保存バー -->
+        <div class="card workspace-header-card">
+          <div class="workspace-meta">
+            <span id="lesson-source-badge" class="tag">THEME</span>
+            <span id="active-model-badge" class="tag tag-subtle">モデル未確定</span>
+          </div>
+          <h2 id="lesson-title" class="lesson-title"></h2>
+          <p id="lesson-summary-ja" class="lesson-summary"></p>
+          <div class="workspace-actions">
+            <button type="button" id="btn-save-lesson" class="btn btn-outline btn-sm">ライブラリに保存</button>
+            <button type="button" id="btn-copy-md" class="btn btn-ghost btn-sm">Markdownコピー</button>
+            <a id="lesson-source-link" class="btn btn-ghost btn-sm hidden" target="_blank" rel="noopener noreferrer">元記事を開く</a>
+          </div>
+        </div>
+
+        <!-- 練習用英文 ＆ お手本音声プレイヤー -->
+        <div class="card">
+          <div class="section-head">
+            <h3>音読練習テキスト ＆ お手本音声</h3>
+          </div>
+          <div id="practice-english-text" class="english-passage"></div>
+
+          <div class="tts-bar">
+            <button type="button" id="btn-tts-play" class="btn btn-primary btn-sm">お手本を再生</button>
+            <button type="button" id="btn-tts-stop" class="btn btn-ghost btn-sm">停止</button>
+            <select id="tts-rate-select" class="select-input" aria-label="再生速度">
+              <option value="0.75">0.75x ゆっくり</option>
+              <option value="0.9">0.9x やや遅め</option>
+              <option value="1.0" selected>1.0x 標準</option>
+              <option value="1.15">1.15x 速め</option>
+            </select>
+            <select id="tts-voice-select" class="select-input voice-select" aria-label="英語ボイス選択">
+              <option value="">標準英語ボイス</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 音読録音スタジオ -->
+        <div class="card studio-card">
+          <div class="section-head">
+            <h3>発音録音 ＆ AIコーチ評価</h3>
+            <span id="rec-timer" class="rec-timer">00:00</span>
+          </div>
+
+          <div class="waveform-wrap">
+            <canvas id="waveform-canvas" width="600" height="90" aria-label="マイク入力波形"></canvas>
+            <p id="studio-status" class="studio-status">「録音を開始」を押して、上の英文を声に出して読んでください。</p>
+          </div>
+
+          <div class="studio-controls">
+            <button type="button" id="btn-record-toggle" class="btn btn-record btn-lg">録音を開始</button>
+            <button type="button" id="btn-record-cancel" class="btn btn-ghost btn-lg hidden">キャンセル</button>
+          </div>
+
+          <p class="helper-text studio-hint">
+            ※ iPhone Safari では初回のみマイク許可が必要です。周囲の雑音が少ない環境で1秒以上はっきりと発音してください。
+          </p>
+
+          <div id="studio-error" class="inline-error hidden" role="alert"></div>
+        </div>
+
+        <!-- 発音評価結果パネル -->
+        <div id="eval-card" class="card eval-card hidden" aria-label="発音評価結果">
+          <div class="section-head">
+            <h3>発音評価レポート</h3>
+            <div class="score-badge">
+              <span id="eval-overall-score">--</span><small>/100</small>
+            </div>
+          </div>
+
+          <!-- お手本 vs 自分の音声 聴き比べ -->
+          <div class="playback-compare">
+            <div class="compare-item">
+              <span class="compare-label">自分の録音音声</span>
+              <audio id="user-audio-player" controls playsinline></audio>
+            </div>
+            <div class="compare-item compare-model">
+              <span class="compare-label">お手本と聴き比べ</span>
+              <button type="button" id="btn-compare-tts" class="btn btn-outline btn-sm">お手本音声を再生</button>
+            </div>
+          </div>
+
+          <div id="eval-subscores" class="subscores-grid"></div>
+
+          <div class="eval-block">
+            <h4>AIが聞き取った英文</h4>
+            <p id="eval-transcript" class="transcript-box"></p>
+          </div>
+
+          <div class="eval-block">
+            <h4>良かった点</h4>
+            <ul id="eval-strengths" class="bullet-list"></ul>
+          </div>
+
+          <div class="eval-block">
+            <h4>改善ポイント（単語・音のつながり）</h4>
+            <div id="eval-improvements" class="improvement-list"></div>
+          </div>
+
+          <div class="eval-block">
+            <h4>次の練習アドバイス</h4>
+            <p id="eval-next-tip" class="tip-box"></p>
+          </div>
+        </div>
+
+        <!-- 4つの詳細学習タブ（対訳・単語・文法・AI質問） -->
+        <div class="card">
+          <div class="tab-bar" role="tablist">
+            <button type="button" class="tab-btn active" data-study-tab="sentences" role="tab" aria-selected="true">要点・対訳</button>
+            <button type="button" class="tab-btn" data-study-tab="vocab" role="tab" aria-selected="false">重要単語帳</button>
+            <button type="button" class="tab-btn" data-study-tab="grammar" role="tab" aria-selected="false">文法・構文</button>
+            <button type="button" class="tab-btn" data-study-tab="qa" role="tab" aria-selected="false">AI質問</button>
+          </div>
+
+          <div id="study-panel-sentences" class="study-panel active">
+            <div id="key-insights-list" class="insights-box"></div>
+            <div id="sentence-breakdown-list" class="sentence-list"></div>
+          </div>
+
+          <div id="study-panel-vocab" class="study-panel">
+            <div id="vocab-list" class="vocab-grid"></div>
+          </div>
+
+          <div id="study-panel-grammar" class="study-panel">
+            <div id="grammar-list" class="grammar-list"></div>
+          </div>
+
+          <div id="study-panel-qa" class="study-panel">
+            <p class="helper-text">この教材の背景知識、軍事略語、ニュアンスの違いなどをAIに質問できます。</p>
+            <div class="inline-row">
+              <input type="text" id="qa-input" class="text-input" placeholder="例：extended deterrence と deterrence の違いは？">
+              <button type="button" id="btn-qa-ask" class="btn btn-primary">質問する</button>
+            </div>
+            <div id="qa-error" class="inline-error hidden" role="alert"></div>
+            <div id="qa-history" class="qa-history"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 設定モーダル（APIキー・モデル管理） -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="settings-modal-title">APIキー・モデル設定</h2>
+        <button type="button" class="btn-icon" data-close-modal="settings-modal" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label class="field-label" for="api-key-input">Gemini API キー</label>
+          <div class="inline-row">
+            <input
+              type="password"
+              id="api-key-input"
+              class="text-input"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="AIza... または AQ... のキーを入力"
+            >
+            <button type="button" id="btn-toggle-key-vis" class="btn btn-ghost btn-sm">表示</button>
+          </div>
+          <p class="helper-text">
+            キーはこの端末の <code>localStorage</code>（<code>en_speech_app_api_key</code>）にのみ保存され、GitHubや外部サーバーには送信されません。<code>AQ.</code> 形式・従来の <code>AIza</code> 形式の両方に対応しています。
+          </p>
+        </div>
+
+        <div class="modal-actions-row">
+          <button type="button" id="btn-save-key" class="btn btn-primary">キーを保存</button>
+          <button type="button" id="btn-test-key" class="btn btn-outline">接続テスト</button>
+          <button type="button" id="btn-clear-key" class="btn btn-danger-outline">キーを削除</button>
+        </div>
+        <div id="settings-feedback" class="settings-feedback hidden"></div>
+
+        <hr class="divider">
+
+        <div class="info-box">
+          <div class="info-row">
+            <span>現在キャッシュ中のモデル</span>
+            <strong id="cached-model-display">未キャッシュ（自動選択）</strong>
+          </div>
+          <p class="helper-text">
+            優先順：<code>gemini-flash-latest</code> → <code>gemini-2.5-flash-lite</code> → <code>gemini-3-flash-preview</code> → API動的探索（無料枠対応Flash系のみ）
+          </p>
+          <button type="button" id="btn-reset-model-cache" class="btn btn-ghost btn-sm">モデルキャッシュをリセット</button>
+        </div>
+
+        <hr class="divider">
+
+        <div class="form-group">
+          <label class="checkbox-row">
+            <input type="checkbox" id="autosave-checkbox" checked>
+            <span>作成した教材をライブラリへ自動保存する</span>
+          </label>
+        </div>
+
+        <div class="danger-zone">
+          <button type="button" id="btn-clear-all-app-data" class="btn btn-danger-outline btn-sm">
+            このアプリの保存データをすべて初期化
+          </button>
+          <p class="helper-text">※ <code>en_speech_app_</code> プレフィックスのデータのみ削除します（同じドメイン上の他アプリのデータには影響しません）。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 保存済みライブラリモーダル -->
+  <div id="library-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="library-modal-title">
+    <div class="modal-dialog modal-lg">
+      <div class="modal-header">
+        <h2 id="library-modal-title">保存済みライブラリ</h2>
+        <button type="button" class="btn-icon" data-close-modal="library-modal" aria-label="閉じる">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="library-toolbar">
+          <input type="search" id="library-search-input" class="text-input" placeholder="タイトル・単語・本文で検索...">
+          <div class="library-backup-btns">
+            <button type="button" id="btn-export-json" class="btn btn-ghost btn-sm">JSON出力</button>
+            <label class="btn btn-ghost btn-sm file-btn-label">
+              JSON読込
+              <input type="file" id="import-json-input" accept="application/json,.json" hidden>
+            </label>
+          </div>
+        </div>
+        <div id="library-list" class="library-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./app.js?v=1"></script>
+</body>
+</html>
