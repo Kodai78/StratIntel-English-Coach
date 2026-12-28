@@ -12,6 +12,7 @@
     FEED: `${STORAGE_PREFIX}feed`,
     SETTINGS: `${STORAGE_PREFIX}settings`
   };
+  const FEED_CACHE_VERSION = 3;
 
   const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -32,31 +33,41 @@
       source: 'CSIS Analysis',
       title: 'Strengthening Integrated Deterrence in the First Island Chain',
       topic: 'Integrated deterrence, allied missile defense, and maritime domain awareness in the First Island Chain',
-      url: 'https://www.csis.org/'
+      url: 'https://www.csis.org/',
+      imageUrl: '',
+      pubDate: ''
     },
     {
       source: 'RAND Research',
       title: 'Resilient Logistics Under Contested Air and Maritime Environments',
       topic: 'Contested logistics, dispersed basing, and sustainment challenges in Indo-Pacific contingencies',
-      url: 'https://www.rand.org/'
+      url: 'https://www.rand.org/',
+      imageUrl: '',
+      pubDate: ''
     },
     {
       source: 'War on the Rocks',
       title: 'Counter-UAS Tactics and Electronic Warfare Lessons from Modern Conflicts',
       topic: 'Counter-drone defense, electronic warfare jamming, and low-cost autonomous systems',
-      url: 'https://warontherocks.com/'
+      url: 'https://warontherocks.com/',
+      imageUrl: '',
+      pubDate: ''
     },
     {
       source: 'IISS Strategic Dossier',
       title: 'Subsea Cable Protection and Grey-Zone Maritime Security',
       topic: 'Undersea infrastructure protection, seabed warfare, and grey-zone maritime coercion',
-      url: 'https://www.iiss.org/'
+      url: 'https://www.iiss.org/',
+      imageUrl: '',
+      pubDate: ''
     },
     {
       source: 'Defense News',
       title: 'Scaling Munitions Production Across Allied Defense Industrial Bases',
       topic: 'Allied defense industrial base cooperation, co-production of munitions, and supply chain resilience',
-      url: 'https://www.defensenews.com/'
+      url: 'https://www.defensenews.com/',
+      imageUrl: '',
+      pubDate: ''
     }
   ];
 
@@ -75,6 +86,7 @@
     activeStudyTab: 'sentences',
     currentLesson: null,
     library: [],
+    isBusy: false,
     settings: {
       autoSave: true,
       ttsRate: 1.0,
@@ -103,7 +115,7 @@
   };
 
   /* ========================================================================
-     3. DOM 参照ヘルパー
+     3. DOM 参照・ローディング表示ヘルパー
      ======================================================================== */
   const $ = (id) => document.getElementById(id);
 
@@ -135,6 +147,21 @@
       el.textContent = message;
       el.classList.remove('hidden');
     }
+  }
+
+  function showLoadingOverlay(title, detail) {
+    $('loading-title').textContent = title || '作成中...';
+    $('loading-detail').textContent = detail || 'しばらくお待ちください。';
+    $('loading-overlay').classList.remove('hidden');
+  }
+
+  function updateLoadingOverlay(title, detail) {
+    if (title) $('loading-title').textContent = title;
+    if (detail) $('loading-detail').textContent = detail;
+  }
+
+  function hideLoadingOverlay() {
+    $('loading-overlay').classList.add('hidden');
   }
 
   /* ========================================================================
@@ -520,7 +547,7 @@
   /* ========================================================================
      6. デモモード用フォールバックデータ（APIキー未設定時）
      ======================================================================== */
-  function buildDemoLesson(topicLabel, lengthMode = 'medium') {
+  function buildDemoLesson(topicLabel, lengthMode = 'medium', imageUrl = '') {
     const title = topicLabel
       ? `【デモ教材】${topicLabel}`
       : '【デモ教材】インド太平洋における統合抑止と海上連携';
@@ -530,6 +557,7 @@
       sourceType: 'DEMO',
       lengthMode,
       sourceUrl: '',
+      imageUrl,
       modelUsed: 'デモモード（APIキー未設定）',
       title,
       summaryJa:
@@ -749,16 +777,35 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
   }
 
   async function handleGenerateLesson(overrideOptions = null) {
+    if (state.isBusy) return;
+    state.isBusy = true;
+
     setInlineError('generate-error', '');
     const btn = $('btn-generate');
     const originalBtnText = btn.textContent;
+    const triggerBtn = overrideOptions?.triggerBtn || null;
+    const originalTriggerHtml = triggerBtn ? triggerBtn.innerHTML : '';
     const lengthMode = getSelectedLengthValue();
+
     btn.disabled = true;
-    btn.textContent = lengthMode === 'full' ? '全文翻訳・教材を作成中...' : '教材を作成中...';
+    btn.innerHTML = `<span class="btn-spinner" aria-hidden="true"></span><span>${lengthMode === 'full' ? '全文翻訳・教材を作成中...' : '教材を作成中...'}</span>`;
+
+    if (triggerBtn) {
+      triggerBtn.disabled = true;
+      triggerBtn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>作成中...</span>';
+    }
+
+    showLoadingOverlay(
+      lengthMode === 'full' ? '全文翻訳・教材を作成中...' : '学習教材を作成中...',
+      overrideOptions?.title
+        ? `「${overrideOptions.title}」を読み込んでいます...`
+        : '入力内容を解析しています...'
+    );
 
     try {
       let sourceType = overrideOptions?.sourceType || state.activeSourceTab.toUpperCase();
       let sourceUrl = overrideOptions?.sourceUrl || '';
+      let imageUrl = overrideOptions?.imageUrl || '';
       let sourceDesc = '';
       let rawText = '';
       let inlinePart = null;
@@ -766,6 +813,14 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       if (overrideOptions?.topic) {
         sourceDesc = `トピック: ${overrideOptions.topic}`;
         rawText = overrideOptions.rawText || '';
+        if (!rawText && sourceUrl) {
+          updateLoadingOverlay('記事本文を取得中...', '元記事から本文テキストを取得しています...');
+          try {
+            rawText = await fetchUrlArticleText(sourceUrl);
+          } catch {
+            rawText = '';
+          }
+        }
       } else if (state.activeSourceTab === 'theme') {
         const theme = $('theme-input').value.trim();
         if (!theme) {
@@ -779,6 +834,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
         let pasted = $('article-paste-input').value.trim();
         sourceUrl = urlVal;
         if (!pasted && urlVal) {
+          updateLoadingOverlay('記事本文を取得中...', 'URLから本文を読み込んでいます...');
           pasted = await fetchUrlArticleText(urlVal);
           $('article-paste-input').value = pasted;
         }
@@ -790,6 +846,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
         sourceDesc = urlVal ? `英語記事URL: ${urlVal}` : '貼り付けられた英語記事本文';
         rawText = pasted;
       } else if (state.activeSourceTab === 'pdf') {
+        updateLoadingOverlay('PDFを解析中...', '指定ページのテキストを抽出しています...');
         const pdfResult = await extractPdfContent();
         sourceDesc = pdfResult.meta;
         if (pdfResult.mode === 'text') {
@@ -809,11 +866,20 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       }
 
       if (!getApiKey()) {
-        const demo = buildDemoLesson(sourceDesc.replace(/^ユーザー指定テーマ:\s*/, ''), lengthMode);
+        const demo = buildDemoLesson(
+          overrideOptions?.title || sourceDesc.replace(/^ユーザー指定テーマ:\s*/, ''),
+          lengthMode,
+          imageUrl
+        );
         renderLesson(demo);
         showToast('APIキー未設定のためデモ教材を表示しました');
         return;
       }
+
+      updateLoadingOverlay(
+        lengthMode === 'full' ? 'AIが全文翻訳・教材を作成中...' : 'AIが英文と解説を作成中...',
+        '発音練習用英文・全文和訳・軍事単語帳・文法解説をまとめて生成しています...'
+      );
 
       const prompt = buildLessonPrompt(sourceDesc, rawText, lengthMode, Boolean(inlinePart));
       const parts = [{ text: prompt }];
@@ -835,6 +901,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
         sourceType,
         lengthMode,
         sourceUrl,
+        imageUrl,
         modelUsed: modelId,
         title: parsed.title || '英語学習教材',
         summaryJa: parsed.summaryJa || '',
@@ -862,9 +929,16 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       }
     } catch (err) {
       setInlineError('generate-error', formatJapaneseError(err));
+      showToast('教材の作成に失敗しました');
     } finally {
+      state.isBusy = false;
+      hideLoadingOverlay();
       btn.disabled = false;
       btn.textContent = originalBtnText;
+      if (triggerBtn) {
+        triggerBtn.disabled = false;
+        triggerBtn.innerHTML = originalTriggerHtml;
+      }
     }
   }
 
@@ -895,8 +969,63 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
   }
 
   /* ========================================================================
-     9. 本日の厳選ブリーフィング（RSS JSON 取得 ＋ フォールバック）
+     9. 本日の厳選ブリーフィング（RSS取得 ＋ 記事サムネイル写真抽出・補完）
      ======================================================================== */
+  function sanitizeImageUrl(url) {
+    const u = String(url || '').trim();
+    if (!/^https?:\/\//i.test(u)) return '';
+    // トラッキング用1pxピクセルやアイコン系を除外
+    if (/(gravatar|pixel|feedburner|doubleclick|scorecardresearch|\.svg(\?|$))/i.test(u)) {
+      return '';
+    }
+    return u.replace(/^http:\/\//i, 'https://');
+  }
+
+  function extractImageFromRssItem(item) {
+    const candidates = [
+      item?.thumbnail,
+      item?.enclosure?.link,
+      item?.enclosure?.thumbnail
+    ];
+
+    for (const c of candidates) {
+      const valid = sanitizeImageUrl(c);
+      if (valid) return valid;
+    }
+
+    const htmlBlob = `${item?.content || ''} ${item?.description || ''}`;
+    const imgMatch = htmlBlob.match(/<img[^>]+src=["']([^"']+)["']/i);
+    if (imgMatch && imgMatch[1]) {
+      const valid = sanitizeImageUrl(imgMatch[1]);
+      if (valid) return valid;
+    }
+    return '';
+  }
+
+  async function fetchOgImage(articleUrl) {
+    if (!articleUrl || !/^https?:\/\//i.test(articleUrl)) return '';
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const api = `https://api.microlink.io/?url=${encodeURIComponent(articleUrl)}&filter=image`;
+      const res = await fetch(api, { signal: controller.signal });
+      if (!res.ok) return '';
+      const json = await res.json();
+      return sanitizeImageUrl(json?.data?.image?.url || '');
+    } catch {
+      return '';
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function formatShortDate(rawDate) {
+    if (!rawDate) return '';
+    const d = new Date(rawDate);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+  }
+
   async function loadDailyFeed(forceRefresh = false) {
     const container = $('daily-feed-list');
     const todayKey = new Date().toISOString().slice(0, 10);
@@ -906,7 +1035,12 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
         const cachedRaw = localStorage.getItem(STORAGE_KEYS.FEED);
         if (cachedRaw) {
           const cached = JSON.parse(cachedRaw);
-          if (cached.date === todayKey && Array.isArray(cached.items) && cached.items.length > 0) {
+          if (
+            cached.version === FEED_CACHE_VERSION &&
+            cached.date === todayKey &&
+            Array.isArray(cached.items) &&
+            cached.items.length > 0
+          ) {
             renderDailyFeed(cached.items);
             return;
           }
@@ -916,7 +1050,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       }
     }
 
-    container.innerHTML = '<div class="empty-state">最新の分析ブリーフィングを取得中...</div>';
+    container.innerHTML = '<div class="empty-state">最新の分析ブリーフィングと記事写真を取得中...</div>';
 
     const collected = [];
     for (const src of RSS_SOURCES) {
@@ -936,7 +1070,9 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
             source: src.name,
             title: item.title || 'Untitled Briefing',
             topic: `${item.title}. ${plainDesc}`,
-            url: item.link || ''
+            url: item.link || '',
+            imageUrl: extractImageFromRssItem(item),
+            pubDate: formatShortDate(item.pubDate)
           });
         }
       } catch {
@@ -945,12 +1081,29 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
     }
 
     const finalItems = (collected.length >= 3 ? collected : CURATED_FALLBACK_FEED).slice(0, 5);
+
+    // まずテキスト一覧を即座に表示し、画像が無い記事だけバックグラウンドでOGP写真を補完
+    renderDailyFeed(finalItems);
+
+    const missingImgItems = finalItems.filter((it) => !it.imageUrl && it.url);
+    if (missingImgItems.length > 0) {
+      await Promise.all(
+        missingImgItems.map(async (it) => {
+          const ogImg = await fetchOgImage(it.url);
+          if (ogImg) it.imageUrl = ogImg;
+        })
+      );
+      renderDailyFeed(finalItems);
+    }
+
     try {
-      localStorage.setItem(STORAGE_KEYS.FEED, JSON.stringify({ date: todayKey, items: finalItems }));
+      localStorage.setItem(
+        STORAGE_KEYS.FEED,
+        JSON.stringify({ version: FEED_CACHE_VERSION, date: todayKey, items: finalItems })
+      );
     } catch {
       // ignore
     }
-    renderDailyFeed(finalItems);
   }
 
   function renderDailyFeed(items) {
@@ -958,33 +1111,46 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
     container.innerHTML = '';
 
     items.forEach((item) => {
-      const card = document.createElement('div');
+      const card = document.createElement('article');
       card.className = 'feed-item';
+
+      const thumbHtml = item.imageUrl
+        ? `<div class="feed-thumb-wrap"><img class="feed-thumb" src="${escapeHtml(item.imageUrl)}" alt="${escapeHtml(item.title)}" loading="lazy" referrerpolicy="no-referrer"></div>`
+        : '';
+
       card.innerHTML = `
-        <div class="feed-meta">
-          <span>${escapeHtml(item.source)}</span>
-        </div>
-        <h4 class="feed-title">${escapeHtml(item.title)}</h4>
-        <div class="feed-actions">
-          <button type="button" class="btn btn-primary btn-sm btn-study-feed">この内容で学習</button>
-          ${item.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">元記事</a>` : ''}
+        ${thumbHtml}
+        <div class="feed-body">
+          <div class="feed-meta">
+            <span>${escapeHtml(item.source)}</span>
+            ${item.pubDate ? `<span class="feed-date">${escapeHtml(item.pubDate)}</span>` : ''}
+          </div>
+          <h4 class="feed-title">${escapeHtml(item.title)}</h4>
+          <div class="feed-actions">
+            <button type="button" class="btn btn-primary btn-sm btn-study-feed">この内容で学習</button>
+            ${item.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">元記事</a>` : ''}
+          </div>
         </div>
       `;
 
-      card.querySelector('.btn-study-feed').addEventListener('click', async () => {
-        let fetchedText = '';
-        if (item.url) {
-          try {
-            fetchedText = await fetchUrlArticleText(item.url);
-          } catch {
-            fetchedText = '';
-          }
-        }
+      // 画像読み込みエラー時は破損アイコンを出さずにサムネイル枠ごと隠す
+      const imgEl = card.querySelector('.feed-thumb');
+      if (imgEl) {
+        imgEl.addEventListener('error', () => {
+          const wrap = imgEl.closest('.feed-thumb-wrap');
+          if (wrap) wrap.remove();
+        });
+      }
+
+      const studyBtn = card.querySelector('.btn-study-feed');
+      studyBtn.addEventListener('click', () => {
         handleGenerateLesson({
           sourceType: item.source,
           sourceUrl: item.url || '',
+          imageUrl: item.imageUrl || '',
+          title: item.title || '',
           topic: item.topic || item.title,
-          rawText: fetchedText
+          triggerBtn: studyBtn
         });
       });
 
@@ -1018,6 +1184,18 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
     setInlineError('studio-error', '');
     setInlineError('qa-error', '');
 
+    // 記事アイキャッチ画像
+    const heroWrap = $('lesson-hero-wrap');
+    const heroImg = $('lesson-hero-img');
+    if (lesson.imageUrl && /^https?:\/\//i.test(lesson.imageUrl)) {
+      heroImg.src = lesson.imageUrl;
+      heroWrap.classList.remove('hidden');
+      heroImg.onerror = () => heroWrap.classList.add('hidden');
+    } else {
+      heroImg.removeAttribute('src');
+      heroWrap.classList.add('hidden');
+    }
+
     $('lesson-source-badge').textContent = lesson.sourceType || 'STUDY';
 
     const lengthBadge = $('lesson-length-badge');
@@ -1033,7 +1211,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
     $('lesson-summary-ja').textContent = lesson.summaryJa;
     $('practice-english-text').textContent = lesson.practiceEnglish;
 
-    // 全文日本語訳の表示設定（全文翻訳モード時は最初から開いて表示）
     const fullJa = getFullTranslationText(lesson);
     $('practice-japanese-full').textContent = fullJa || '（全文訳データがありません）';
     $('full-translation-text').textContent = fullJa;
@@ -1049,7 +1226,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       sourceLink.classList.add('hidden');
     }
 
-    // 要点リスト
     const insightsBox = $('key-insights-list');
     if (lesson.keyInsightsJa && lesson.keyInsightsJa.length > 0) {
       insightsBox.innerHTML = `
@@ -1063,7 +1239,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       insightsBox.classList.add('hidden');
     }
 
-    // 一文ごとの対訳
     const sentList = $('sentence-breakdown-list');
     sentList.innerHTML = '';
     (lesson.sentences || []).forEach((s) => {
@@ -1072,7 +1247,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       el.innerHTML = `
         <div class="sentence-en-row">
           <p class="sentence-en">${escapeHtml(s.en)}</p>
-          <button type="button" class="btn btn-ghost btn-sm btn-speak-one" aria-label="この文を再生">再生</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-nowrap btn-speak-one" aria-label="この文を再生">再生</button>
         </div>
         <p class="sentence-ja">${escapeHtml(s.ja)}</p>
         ${s.note ? `<p class="sentence-note">${escapeHtml(s.note)}</p>` : ''}
@@ -1081,7 +1256,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       sentList.appendChild(el);
     });
 
-    // 重要単語帳
     const vocabList = $('vocab-list');
     vocabList.innerHTML = '';
     (lesson.vocabulary || []).forEach((v) => {
@@ -1090,7 +1264,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       el.innerHTML = `
         <div class="vocab-head">
           <span class="vocab-term">${escapeHtml(v.term)}</span>
-          <button type="button" class="btn btn-ghost btn-sm btn-speak-word" aria-label="発音を再生">発音</button>
+          <button type="button" class="btn btn-ghost btn-sm btn-nowrap btn-speak-word" aria-label="発音を再生">発音</button>
         </div>
         ${v.ipa ? `<div class="vocab-ipa">${escapeHtml(v.ipa)}</div>` : ''}
         <p class="vocab-meaning">${escapeHtml(v.meaning)}</p>
@@ -1100,7 +1274,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
       vocabList.appendChild(el);
     });
 
-    // 文法・構文解説
     const grammarList = $('grammar-list');
     grammarList.innerHTML = '';
     (lesson.grammar || []).forEach((g) => {
@@ -1456,6 +1629,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
     btn.disabled = true;
     $('studio-status').textContent = 'AIがあなたの発音を分析しています...';
     setInlineError('studio-error', '');
+    showLoadingOverlay('発音を評価中...', '録音音声をAIが聞き取り、スコアと改善点を分析しています...');
 
     if (state.recording.lastBlobUrl) {
       URL.revokeObjectURL(state.recording.lastBlobUrl);
@@ -1540,6 +1714,7 @@ ${state.currentLesson.practiceEnglish}
       setInlineError('studio-error', formatJapaneseError(err));
       $('studio-status').textContent = '評価に失敗しました。エラー内容を確認して再度お試しください。';
     } finally {
+      hideLoadingOverlay();
       btn.disabled = false;
     }
   }
@@ -1609,7 +1784,7 @@ ${state.currentLesson.practiceEnglish}
     setInlineError('qa-error', '');
     const btn = $('btn-qa-ask');
     btn.disabled = true;
-    btn.textContent = '回答中...';
+    btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>回答中...</span>';
 
     try {
       if (!getApiKey()) {
@@ -1908,7 +2083,7 @@ ${question}`;
       setInlineError('generate-error', '');
       const btn = $('btn-fetch-url');
       btn.disabled = true;
-      btn.textContent = '取得中...';
+      btn.innerHTML = '<span class="btn-spinner" aria-hidden="true"></span><span>取得中...</span>';
       try {
         const text = await fetchUrlArticleText(urlVal);
         $('article-paste-input').value = text;
@@ -1928,7 +2103,6 @@ ${question}`;
 
     $('btn-generate').addEventListener('click', () => handleGenerateLesson());
 
-    // 全文訳トグル & コピー
     $('btn-toggle-full-ja').addEventListener('click', () => {
       const isHidden = $('practice-japanese-full').classList.contains('hidden');
       setInlineFullTranslationOpen(isHidden);

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   StratIntel English Coach — Mobile-first Dark Navy Stylesheet (v2)
+   StratIntel English Coach — Mobile-first Dark Navy Stylesheet (v3)
    ========================================================================== */
 
 :root {
@@ -41,18 +41,19 @@ body {
   line-height: 1.6;
   min-height: 100dvh;
   padding-bottom: env(safe-area-inset-bottom);
+  overflow-x: hidden;
 }
 
 .hidden {
   display: none !important;
 }
 
-/* Header */
+/* Header（スマホ幅でも絶対に重ならない Flexbox 設計） */
 .app-header {
   position: sticky;
   top: 0;
   z-index: 30;
-  background: rgba(11, 17, 32, 0.92);
+  background: rgba(11, 17, 32, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border);
@@ -62,7 +63,7 @@ body {
 .header-inner {
   max-width: 920px;
   margin: 0 auto;
-  padding: 12px 16px;
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -72,21 +73,29 @@ body {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
 }
 
 .brand-badge {
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 10px;
   background: linear-gradient(135deg, #0ea5e9, #1d4ed8);
   color: #fff;
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
+}
+
+.brand-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .brand-text h1 {
@@ -102,13 +111,22 @@ body {
   margin: 0;
   font-size: 11px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .header-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
+}
+
+.header-actions .btn-sm {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  min-height: 36px;
 }
 
 .status-dot {
@@ -116,6 +134,7 @@ body {
   height: 8px;
   border-radius: 50%;
   display: inline-block;
+  flex-shrink: 0;
 }
 
 .status-ready {
@@ -139,16 +158,23 @@ body {
 /* Notice Banner */
 .notice-banner {
   max-width: 920px;
-  margin: 12px auto 0;
-  padding: 12px 16px;
+  margin: 12px 14px 0;
+  padding: 12px 14px;
   background: rgba(251, 191, 36, 0.12);
   border: 1px solid rgba(251, 191, 36, 0.35);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
+}
+
+@media (min-width: 948px) {
+  .notice-banner {
+    margin-left: auto;
+    margin-right: auto;
+  }
 }
 
 .notice-content {
@@ -156,57 +182,157 @@ body {
   flex-direction: column;
   gap: 2px;
   font-size: 13px;
+  flex: 1 1 200px;
 }
 
 .notice-content strong {
   color: var(--warning);
 }
 
+/* Loading Overlay（どのボタンを押しても作成中であることが明確に分かる） */
+.loading-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: rgba(5, 10, 22, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.loading-card {
+  width: min(92vw, 340px);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 24px 20px;
+  text-align: center;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+}
+
+.loading-spinner {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  border: 4px solid rgba(56, 189, 248, 0.2);
+  border-top-color: var(--accent);
+  animation: spin 0.85s linear infinite;
+}
+
+.loading-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+.loading-detail {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.loading-progress-bar {
+  width: 100%;
+  height: 6px;
+  background: var(--bg-input);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.loading-progress-fill {
+  width: 42%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-strong), var(--accent));
+  animation: indeterminate 1.4s ease-in-out infinite;
+}
+
+.loading-sub {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.btn-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  display: inline-block;
+  animation: spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
 /* Main Container */
 .main-container {
   max-width: 920px;
   margin: 0 auto;
-  padding: 16px;
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 16px;
   box-shadow: var(--shadow);
 }
 
-/* Tabs */
+/* Tabs（スマホで左右に見切れない 2x2 グリッド、PCは4列横並び） */
 .tab-bar {
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
   padding-bottom: 12px;
   margin-bottom: 14px;
   border-bottom: 1px solid var(--border);
-  scrollbar-width: none;
 }
 
-.tab-bar::-webkit-scrollbar {
-  display: none;
+@media (min-width: 580px) {
+  .tab-bar {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 .tab-btn {
   appearance: none;
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   background: var(--bg-input);
   color: var(--text-muted);
-  font-size: 14px;
-  font-weight: 600;
-  padding: 9px 14px;
-  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 8px;
+  border-radius: 10px;
   cursor: pointer;
+  text-align: center;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   min-height: 40px;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
@@ -270,7 +396,7 @@ body {
 }
 
 .inline-row .text-input {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -319,26 +445,54 @@ body {
   color: var(--accent);
 }
 
-/* Daily Feed */
+/* Daily Feed（記事サムネイル写真対応 + 更新ボタン折り返し防止） */
 .daily-toolbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.daily-toolbar-text {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .daily-feed-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .feed-item {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.feed-thumb-wrap {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 210px;
+  background: #0a1020;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.feed-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.feed-body {
+  padding: 12px 13px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -347,23 +501,30 @@ body {
 .feed-meta {
   display: flex;
   justify-content: space-between;
+  align-items: center;
   gap: 8px;
   font-size: 11px;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: 700;
+}
+
+.feed-date {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .feed-title {
   margin: 0;
-  font-size: 14px;
-  line-height: 1.4;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: #f8fafc;
 }
 
 .feed-actions {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin-top: 6px;
 }
 
 /* PDF Upload */
@@ -485,7 +646,7 @@ body {
   color: var(--accent);
 }
 
-/* Buttons */
+/* Buttons（縦割れ・不自然な折り返しを防止） */
 .btn {
   appearance: none;
   border: 1px solid transparent;
@@ -493,7 +654,7 @@ body {
   font-family: inherit;
   font-weight: 700;
   font-size: 14px;
-  padding: 10px 16px;
+  padding: 10px 15px;
   min-height: 44px;
   cursor: pointer;
   display: inline-flex;
@@ -501,7 +662,13 @@ body {
   justify-content: center;
   gap: 6px;
   text-decoration: none;
+  white-space: nowrap;
   transition: transform 0.1s, opacity 0.15s, background 0.15s;
+}
+
+.btn-nowrap {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .btn:active {
@@ -509,7 +676,7 @@ body {
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -526,6 +693,7 @@ body {
 
 .btn-block {
   width: 100%;
+  white-space: normal;
 }
 
 .btn-primary {
@@ -571,6 +739,7 @@ body {
   border-radius: 8px;
   font-size: 16px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .action-bar {
@@ -593,7 +762,25 @@ body {
 .workspace {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
+}
+
+.lesson-hero-wrap {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 220px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  background: #0a1020;
+}
+
+.lesson-hero-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .workspace-meta {
@@ -619,8 +806,8 @@ body {
 
 .lesson-title {
   margin: 0 0 8px;
-  font-size: 19px;
-  line-height: 1.35;
+  font-size: 18px;
+  line-height: 1.38;
 }
 
 .lesson-summary {
@@ -641,11 +828,12 @@ body {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 
 .section-head h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: 15.5px;
 }
 
 /* Practice English Passage & Full Japanese Translation */
@@ -653,11 +841,12 @@ body {
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 16px;
-  font-size: 17px;
+  padding: 15px;
+  font-size: 16.5px;
   line-height: 1.75;
   color: #f8fafc;
   white-space: pre-line;
+  word-break: break-word;
 }
 
 .japanese-full-box {
@@ -665,7 +854,7 @@ body {
   background: rgba(56, 189, 248, 0.07);
   border: 1px solid rgba(56, 189, 248, 0.28);
   border-radius: var(--radius-sm);
-  padding: 14px 16px;
+  padding: 14px 15px;
   font-size: 14px;
   line-height: 1.8;
   color: var(--text);
@@ -714,8 +903,8 @@ body {
 
 .voice-select {
   max-width: 100%;
-  flex: 1;
-  min-width: 160px;
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 /* Recording Studio */
@@ -920,6 +1109,8 @@ body {
   font-weight: 600;
   font-size: 15px;
   margin: 0 0 4px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .sentence-ja {
@@ -1006,7 +1197,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 14px;
 }
 
 .modal-dialog {
@@ -1030,7 +1221,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 18px;
+  padding: 14px 16px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1040,7 +1231,7 @@ body {
 }
 
 .modal-body {
-  padding: 18px;
+  padding: 16px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1173,7 +1364,7 @@ body {
   bottom: calc(16px + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
-  z-index: 80;
+  z-index: 90;
   display: flex;
   flex-direction: column;
   gap: 8px;
