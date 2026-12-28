@@ -15,7 +15,7 @@
   <link rel="icon" type="image/svg+xml" href="./favicon.svg?v=1">
   <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=1">
 
-  <link rel="stylesheet" href="./style.css?v=1">
+  <link rel="stylesheet" href="./style.css?v=2">
   <!-- PDFテキスト抽出用（オフラインでもアプリ本体は動作します） -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 </head>
@@ -140,7 +140,7 @@
         <div class="options-grid">
           <div class="option-group">
             <span class="field-label">英文の長さ</span>
-            <div class="segmented" role="radiogroup" aria-label="英文の長さ">
+            <div class="segmented segmented-4" role="radiogroup" aria-label="英文の長さ">
               <label class="seg-item">
                 <input type="radio" name="passage-length" value="short">
                 <span>短め (2〜3文)</span>
@@ -153,7 +153,14 @@
                 <input type="radio" name="passage-length" value="long">
                 <span>長め (6〜8文)</span>
               </label>
+              <label class="seg-item">
+                <input type="radio" name="passage-length" value="full">
+                <span>全文翻訳</span>
+              </label>
             </div>
+            <p id="length-hint" class="helper-text length-hint hidden">
+              ※「全文翻訳」では記事・PDF（指定ページ範囲）の全文を省略せず取り込み、全文の日本語訳と対訳を作成します（長い資料はページ範囲を絞ると安定します）。
+            </p>
           </div>
 
           <div class="option-group">
@@ -185,6 +192,7 @@
         <div class="card workspace-header-card">
           <div class="workspace-meta">
             <span id="lesson-source-badge" class="tag">THEME</span>
+            <span id="lesson-length-badge" class="tag tag-subtle hidden">全文翻訳</span>
             <span id="active-model-badge" class="tag tag-subtle">モデル未確定</span>
           </div>
           <h2 id="lesson-title" class="lesson-title"></h2>
@@ -200,8 +208,12 @@
         <div class="card">
           <div class="section-head">
             <h3>音読練習テキスト ＆ お手本音声</h3>
+            <button type="button" id="btn-toggle-full-ja" class="btn btn-ghost btn-sm" aria-expanded="false">
+              全文訳を表示
+            </button>
           </div>
           <div id="practice-english-text" class="english-passage"></div>
+          <div id="practice-japanese-full" class="japanese-full-box hidden"></div>
 
           <div class="tts-bar">
             <button type="button" id="btn-tts-play" class="btn btn-primary btn-sm">お手本を再生</button>
@@ -286,10 +298,10 @@
           </div>
         </div>
 
-        <!-- 4つの詳細学習タブ（対訳・単語・文法・AI質問） -->
+        <!-- 4つの詳細学習タブ（全文訳・対訳・単語・文法・AI質問） -->
         <div class="card">
           <div class="tab-bar" role="tablist">
-            <button type="button" class="tab-btn active" data-study-tab="sentences" role="tab" aria-selected="true">要点・対訳</button>
+            <button type="button" class="tab-btn active" data-study-tab="sentences" role="tab" aria-selected="true">全文訳・対訳</button>
             <button type="button" class="tab-btn" data-study-tab="vocab" role="tab" aria-selected="false">重要単語帳</button>
             <button type="button" class="tab-btn" data-study-tab="grammar" role="tab" aria-selected="false">文法・構文</button>
             <button type="button" class="tab-btn" data-study-tab="qa" role="tab" aria-selected="false">AI質問</button>
@@ -297,6 +309,13 @@
 
           <div id="study-panel-sentences" class="study-panel active">
             <div id="key-insights-list" class="insights-box"></div>
+            <div id="full-translation-box" class="full-translation-card hidden">
+              <div class="full-translation-head">
+                <strong>全文の日本語訳</strong>
+                <button type="button" id="btn-copy-full-ja" class="btn btn-ghost btn-sm">和訳コピー</button>
+              </div>
+              <div id="full-translation-text" class="full-translation-text"></div>
+            </div>
             <div id="sentence-breakdown-list" class="sentence-list"></div>
           </div>
 
@@ -411,6 +430,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=1"></script>
+  <script src="./app.js?v=2"></script>
 </body>
 </html>

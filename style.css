@@ -1,5 +1,5 @@
 /* ==========================================================================
-   StratIntel English Coach — Mobile-first Dark Navy Stylesheet
+   StratIntel English Coach — Mobile-first Dark Navy Stylesheet (v2)
    ========================================================================== */
 
 :root {
@@ -287,6 +287,12 @@ body {
   font-size: 11px;
 }
 
+.length-hint {
+  margin-top: 8px;
+  margin-bottom: 0;
+  color: var(--accent);
+}
+
 /* Preset Chips */
 .preset-chips {
   display: flex;
@@ -423,9 +429,9 @@ body {
   border-top: 1px solid var(--border);
 }
 
-@media (min-width: 640px) {
+@media (min-width: 720px) {
   .options-grid {
-    grid-template-columns: 1.3fr 1fr;
+    grid-template-columns: 1.6fr 1fr;
   }
 }
 
@@ -436,6 +442,17 @@ body {
   border-radius: var(--radius-sm);
   padding: 3px;
   gap: 3px;
+}
+
+.segmented-4 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+@media (min-width: 520px) {
+  .segmented-4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
 }
 
 .seg-item {
@@ -631,7 +648,7 @@ body {
   font-size: 16px;
 }
 
-/* Practice English Passage */
+/* Practice English Passage & Full Japanese Translation */
 .english-passage {
   background: var(--bg-input);
   border: 1px solid var(--border);
@@ -640,6 +657,43 @@ body {
   font-size: 17px;
   line-height: 1.75;
   color: #f8fafc;
+  white-space: pre-line;
+}
+
+.japanese-full-box {
+  margin-top: 10px;
+  background: rgba(56, 189, 248, 0.07);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--text);
+  white-space: pre-line;
+}
+
+.full-translation-card {
+  background: rgba(52, 211, 153, 0.07);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  border-radius: var(--radius-sm);
+  padding: 14px;
+  margin-bottom: 14px;
+}
+
+.full-translation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--success);
+  font-size: 14px;
+}
+
+.full-translation-text {
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--text);
   white-space: pre-line;
 }
 

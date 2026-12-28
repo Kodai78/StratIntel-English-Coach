@@ -15,21 +15,18 @@
 
   const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-  // 優先利用する Flash 系モデル順序
   const PRIORITY_MODELS = [
     'gemini-flash-latest',
     'gemini-2.5-flash-lite',
     'gemini-3-flash-preview'
   ];
 
-  // 厳選ブリーフィングの RSS ソース（google_search 不使用）
   const RSS_SOURCES = [
     { name: 'CSIS', rss: 'https://www.csis.org/analysis/feed' },
     { name: 'War on the Rocks', rss: 'https://warontherocks.com/feed/' },
     { name: 'Defense News', rss: 'https://www.defensenews.com/arc/outboundfeeds/rss/?outputType=xml' }
   ];
 
-  // オフライン・RSS取得不可時のフォールバック用ブリーフィング候補
   const CURATED_FALLBACK_FEED = [
     {
       source: 'CSIS Analysis',
@@ -62,6 +59,13 @@
       url: 'https://www.defensenews.com/'
     }
   ];
+
+  const LENGTH_LABELS = {
+    short: '短め (2〜3文)',
+    medium: '普通 (4〜5文)',
+    long: '長め (6〜8文)',
+    full: '全文翻訳'
+  };
 
   /* ========================================================================
      2. アプリ状態
@@ -151,7 +155,6 @@
     } else {
       localStorage.removeItem(STORAGE_KEYS.API_KEY);
     }
-    // APIキー変更時はモデルキャッシュを破棄して再探索
     clearCachedModel();
     updateApiStatusUI();
   }
@@ -244,29 +247,15 @@
   /* ========================================================================
      5. Gemini API 通信・モデル自動フォールバック・思考パート除外・JSON抽出
      ======================================================================== */
-
-  /**
-   * 終了済みモデル（1.0 / 1.5 / 2.0 / 2.5-flash）や pro 系を除外し、
-   * 無料枠で利用可能な Flash 系モデルのみ許可するフィルタ
-   */
   function isAllowedModelId(modelId) {
     if (!modelId) return false;
     const id = modelId.replace(/^models\//, '').toLowerCase();
 
-    // 優先指定3モデルは常に許可
     if (PRIORITY_MODELS.includes(id)) return true;
-
-    // Flash 系のみ対象
     if (!id.includes('flash')) return false;
-
-    // pro 系を除外
     if (/(^|[-_/.])pro([-_/.]|$)/.test(id)) return false;
-
-    // 終了・除外対象バージョン（1.0 / 1.5 / 2.0 / 2.5-flash ※2.5-flash-liteは許可）
     if (/(1\.0|1\.5|2\.0)/.test(id)) return false;
     if (/2\.5-flash(?!-lite)/.test(id)) return false;
-
-    // 汎用テキスト・音声入力以外（TTS専用・画像生成専用・埋込等）を除外
     if (/(tts|image|embedding|aqa|imagen|veo|lyria|robotics|computer-use|live)/.test(id)) {
       return false;
     }
@@ -294,9 +283,6 @@
       .map((m) => String(m.name).replace(/^models\//, ''));
   }
 
-  /**
-   * Gemini 2.5 / 3 系の思考パート（part.thought === true）を除外して本文のみ結合
-   */
   function extractResponseText(apiJson) {
     const candidates = Array.isArray(apiJson?.candidates) ? apiJson.candidates : [];
     if (candidates.length === 0) {
@@ -320,22 +306,17 @@
     return combined;
   }
 
-  /**
-   * コードブロック記号や前後の余計な説明文が入っていても安全に JSON を抽出するパーサー
-   */
   function parseJsonSafely(rawText) {
     if (!rawText || typeof rawText !== 'string') {
       throw new Error('JSON_PARSE_ERROR');
     }
 
-    // 1. そのままパース試行
     try {
       return JSON.parse(rawText.trim());
     } catch {
       // continue
     }
 
-    // 2. ```json ... ``` ブロックを抽出して試行
     const fenceMatch = rawText.match(/```(?:json)?\s*([\s\S]*?)```/i);
     if (fenceMatch && fenceMatch[1]) {
       try {
@@ -345,13 +326,11 @@
       }
     }
 
-    // 3. 文字列中の最外周 { ... } または [ ... ] をバランス探索で抽出
     const extracted = extractBalancedJsonBlock(rawText);
     if (extracted) {
       try {
         return JSON.parse(extracted);
       } catch {
-        // 末尾カンマ等の軽微な崩れを補正して再試行
         const cleaned = extracted
           .replace(/,\s*([}\]])/g, '$1')
           .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
@@ -412,9 +391,6 @@
     return null;
   }
 
-  /**
-   * ステータスコードや例外を分かりやすい日本語メッセージへ変換（生の英語エラーを出さない）
-   */
   function formatJapaneseError(err) {
     if (err?.userMessage) return err.userMessage;
 
@@ -439,7 +415,7 @@
       return 'Google の AI サーバーが一時的に混雑しています。少し時間をおいてから再試行してください。';
     }
     if (err?.message === 'JSON_PARSE_ERROR') {
-      return 'AI の応答形式を正しく読み取れませんでした。もう一度実行すると改善する場合があります。';
+      return 'AI の応答形式を正しく読み取れませんでした。「全文翻訳」で長すぎる資料を指定した場合は、PDFのページ範囲や本文を短めに区切ってお試しください。';
     }
     if (err?.name === 'TypeError') {
       return '通信エラーが発生しました。ネットワーク接続またはブラウザの制限設定を確認してください。';
@@ -466,11 +442,7 @@
     return { text, modelId };
   }
 
-  /**
-   * 優先モデル＋自動フォールバック＋動的モデル探索付きの Gemini 呼び出し
-   * ※ google_search ツールは一切使用しない
-   */
-  async function callGemini({ contents, systemInstruction, expectJson = false }) {
+  async function callGemini({ contents, systemInstruction, expectJson = false, maxOutputTokens = null }) {
     const apiKey = getApiKey();
     if (!apiKey) {
       const err = new Error('NO_API_KEY');
@@ -482,11 +454,15 @@
     if (systemInstruction) {
       body.systemInstruction = { parts: [{ text: systemInstruction }] };
     }
-    if (expectJson) {
-      body.generationConfig = {
-        responseMimeType: 'application/json',
-        temperature: 0.4
-      };
+    if (expectJson || maxOutputTokens) {
+      body.generationConfig = {};
+      if (expectJson) {
+        body.generationConfig.responseMimeType = 'application/json';
+        body.generationConfig.temperature = 0.35;
+      }
+      if (maxOutputTokens) {
+        body.generationConfig.maxOutputTokens = maxOutputTokens;
+      }
     }
 
     const cached = getCachedModel();
@@ -510,11 +486,9 @@
           return result;
         } catch (err) {
           lastError = err;
-          // 認証エラーはモデルを切り替えても解決しないため即終了
           if (err.status === 401 || err.status === 403) {
             throw err;
           }
-          // 404 / 400 / 429 発生時はモデルキャッシュを破棄して次候補へ
           if (err.status === 404 || err.status === 400 || err.status === 429) {
             clearCachedModel();
           }
@@ -523,11 +497,9 @@
       return null;
     };
 
-    // 第1段階: キャッシュモデル → 優先3モデル
     const firstResult = await tryModels(initialQueue);
     if (firstResult) return firstResult;
 
-    // 第2段階: すべて失敗した場合は /v1beta/models?pageSize=100 から動的探索
     try {
       const discovered = await discoverFlashModels(apiKey);
       const remaining = discovered.filter((m) => !tried.has(m));
@@ -548,7 +520,7 @@
   /* ========================================================================
      6. デモモード用フォールバックデータ（APIキー未設定時）
      ======================================================================== */
-  function buildDemoLesson(topicLabel) {
+  function buildDemoLesson(topicLabel, lengthMode = 'medium') {
     const title = topicLabel
       ? `【デモ教材】${topicLabel}`
       : '【デモ教材】インド太平洋における統合抑止と海上連携';
@@ -556,11 +528,12 @@
       id: `demo_${Date.now()}`,
       createdAt: new Date().toISOString(),
       sourceType: 'DEMO',
+      lengthMode,
       sourceUrl: '',
       modelUsed: 'デモモード（APIキー未設定）',
       title,
       summaryJa:
-        'APIキー未設定のためデモ教材を表示しています。設定画面からご自身のGemini APIキーを登録すると、任意のテーマ・記事・PDFからリアルタイムで専用教材を作成できます。',
+        'APIキー未設定のためデモ教材を表示しています。設定画面からご自身のGemini APIキーを登録すると、任意のテーマ・記事・PDFからリアルタイムで専用教材と全文翻訳を作成できます。',
       keyInsightsJa: [
         '同盟国間の情報共有（MDA：海洋状況把握）がグレーゾーン事態への抑止力を高める。',
         '分散配置と補給線の強靭化が、紛争時の作戦継続能力を左右する。',
@@ -568,6 +541,8 @@
       ],
       practiceEnglish:
         'Credible deterrence in the Indo-Pacific increasingly depends on resilient logistics and real-time maritime domain awareness. Allied forces must maintain high interoperability so they can respond rapidly to grey-zone coercion. By dispersing critical assets and strengthening supply chains, partner nations reduce vulnerabilities and preserve regional stability.',
+      fullTranslationJa:
+        'インド太平洋における信頼性のある抑止力は、強靭な兵站とリアルタイムの海洋状況把握にますます依存している。同盟軍はグレーゾーンの威圧に迅速に対応できるよう、高い相互運用性を維持しなければならない。重要アセットを分散しサプライチェーンを強化することで、パートナー諸国は脆弱性を低減し地域の安定を維持する。',
       sentences: [
         {
           en: 'Credible deterrence in the Indo-Pacific increasingly depends on resilient logistics and real-time maritime domain awareness.',
@@ -654,14 +629,26 @@
   /* ========================================================================
      7. 教材生成（テーマ / Daily 5 / URL・本文 / PDF）
      ======================================================================== */
-  function getSelectedLengthInstruction() {
-    const val = document.querySelector('input[name="passage-length"]:checked')?.value || 'medium';
-    if (val === 'short') return '2〜3文程度（約45〜65語）の簡潔な長さ';
-    if (val === 'long') return '6〜8文程度（約130〜180語）のまとまった長さ';
+  function getSelectedLengthValue() {
+    return document.querySelector('input[name="passage-length"]:checked')?.value || 'medium';
+  }
+
+  function getSelectedLengthInstruction(lengthMode, hasReferenceSource) {
+    if (lengthMode === 'short') return '2〜3文程度（約45〜65語）の簡潔な長さ';
+    if (lengthMode === 'long') return '6〜8文程度（約130〜180語）のまとまった長さ';
+    if (lengthMode === 'full') {
+      if (hasReferenceSource) {
+        return '【全文翻訳モード】参照テキスト（記事・PDF指定ページ範囲）の英語本文を省略・要約せず、可能な限り全文そのまま practiceEnglish に収録し、その省略なしの完全な日本語訳を fullTranslationJa に出力すること。段落ごとに改行を入れて読みやすく整形し、sentences にも全文を文単位（または自然なまとまり単位）で漏れなく対訳収録すること';
+      }
+      return '【全文モード】本格的な分析レポート形式のまとまった長文（10〜14文・約220〜320語程度）を書き下ろし、その省略なしの完全な日本語訳を fullTranslationJa に出力すること';
+    }
     return '4〜5文程度（約80〜115語）の標準的な長さ';
   }
 
-  function getSelectedStyleInstruction() {
+  function getSelectedStyleInstruction(lengthMode, hasReferenceSource) {
+    if (lengthMode === 'full' && hasReferenceSource) {
+      return '参照原文の文体・構造を忠実に保持した全文テキスト（改変や要約をせず、ナビゲーションや広告などの不要ノイズのみ除去）';
+    }
     const val = document.querySelector('input[name="passage-style"]:checked')?.value || 'briefing';
     if (val === 'dialogue') {
       return '2名の専門家による自然な議論・対話形式（話者ラベルA:/B:は最小限または自然な語り口で音読しやすい英語）';
@@ -669,17 +656,20 @@
     return '国際安全保障アナリストによる明快なブリーフィング・スピーチ形式';
   }
 
-  function buildLessonPrompt(sourceDescription, rawText) {
-    const lengthInst = getSelectedLengthInstruction();
-    const styleInst = getSelectedStyleInstruction();
+  function buildLessonPrompt(sourceDescription, rawText, lengthMode, hasInlineSource) {
+    const hasReferenceSource = Boolean((rawText && rawText.trim().length > 0) || hasInlineSource);
+    const lengthInst = getSelectedLengthInstruction(lengthMode, hasReferenceSource);
+    const styleInst = getSelectedStyleInstruction(lengthMode, hasReferenceSource);
+    const textLimit = lengthMode === 'full' ? 20000 : 12000;
 
     return `あなたは英語発音コーチ兼、安全保障・国際関係・ビジネス英語の専門アナリストです。
-以下の入力内容をもとに、日本人学習者が「内容の知見を得ながら、実践的な英語発音・単語・文法を学べる教材」をJSON形式で作成してください。
+以下の入力内容をもとに、日本人学習者が「内容の知見を得ながら、実践的な英語発音・単語・文法・全文和訳を学べる教材」をJSON形式で作成してください。
 
 【出力条件】
 - 練習用英文（practiceEnglish）の長さ: ${lengthInst}
 - 練習用英文のスタイル: ${styleInst}
-- 英文は声に出して読みやすく、自然な現代英語にすること。
+- fullTranslationJa には、practiceEnglish に対応する自然な全文日本語訳を省略せず記載すること（段落の改行も合わせる）。
+- 英文は声に出して読みやすく、自然な英語にすること。
 - 専門用語や重要表現は IPA 発音記号と日本語解説を付けること。
 - 必ず以下のJSONスキーマのみを出力し、余計な前置きや後書きは書かないこと。
 
@@ -687,7 +677,8 @@
   "title": "日本語の教材タイトル",
   "summaryJa": "全体のエグゼクティブ要約（日本語で2〜4文）",
   "keyInsightsJa": ["重要な知見1", "重要な知見2", "重要な知見3"],
-  "practiceEnglish": "音読練習用の英語本文（改行可）",
+  "practiceEnglish": "音読練習用の英語本文（段落改行可）",
+  "fullTranslationJa": "practiceEnglish に対応する省略なしの全文日本語訳（段落改行可）",
   "sentences": [
     {
       "en": "1文ごとの英語",
@@ -714,7 +705,7 @@
 【入力ソース情報】
 ${sourceDescription}
 
-${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
+${rawText ? `【参照テキスト】\n${rawText.slice(0, textLimit)}` : ''}`;
   }
 
   async function extractPdfContent() {
@@ -725,7 +716,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
     const startPage = Math.max(1, parseInt($('pdf-start-page').value, 10) || 1);
     const endPage = Math.max(startPage, parseInt($('pdf-end-page').value, 10) || startPage);
 
-    // PDF.js が利用可能なら指定ページ範囲のテキスト抽出を試みる
     if (state.pdf.doc) {
       const clampedEnd = Math.min(state.pdf.totalPages, endPage);
       let extracted = '';
@@ -744,7 +734,6 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
       }
     }
 
-    // テキストが取れない（スキャンPDF等）場合は Base64 で直接 Gemini へ送信
     if (state.pdf.file.size > 4.5 * 1024 * 1024) {
       throw Object.assign(new Error('PDF_TOO_LARGE'), {
         userMessage: 'スキャンPDFのファイルサイズが大きすぎます（4.5MB以下にしてお試しください）。'
@@ -763,8 +752,9 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
     setInlineError('generate-error', '');
     const btn = $('btn-generate');
     const originalBtnText = btn.textContent;
+    const lengthMode = getSelectedLengthValue();
     btn.disabled = true;
-    btn.textContent = '教材を作成中...';
+    btn.textContent = lengthMode === 'full' ? '全文翻訳・教材を作成中...' : '教材を作成中...';
 
     try {
       let sourceType = overrideOptions?.sourceType || state.activeSourceTab.toUpperCase();
@@ -818,35 +808,40 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
         });
       }
 
-      // APIキー未設定時はデモ教材へ安全にフォールバック
       if (!getApiKey()) {
-        const demo = buildDemoLesson(sourceDesc.replace(/^ユーザー指定テーマ:\s*/, ''));
+        const demo = buildDemoLesson(sourceDesc.replace(/^ユーザー指定テーマ:\s*/, ''), lengthMode);
         renderLesson(demo);
         showToast('APIキー未設定のためデモ教材を表示しました');
         return;
       }
 
-      const prompt = buildLessonPrompt(sourceDesc, rawText);
+      const prompt = buildLessonPrompt(sourceDesc, rawText, lengthMode, Boolean(inlinePart));
       const parts = [{ text: prompt }];
       if (inlinePart) parts.push(inlinePart);
 
       const { text, modelId } = await callGemini({
         contents: [{ role: 'user', parts }],
-        expectJson: true
+        expectJson: true,
+        maxOutputTokens: lengthMode === 'full' ? 8192 : null
       });
 
       const parsed = parseJsonSafely(text);
+      const sentences = Array.isArray(parsed.sentences) ? parsed.sentences : [];
+      const fallbackFullJa = sentences.map((s) => s.ja).filter(Boolean).join('\n');
+
       const lesson = {
         id: `lesson_${Date.now()}`,
         createdAt: new Date().toISOString(),
         sourceType,
+        lengthMode,
         sourceUrl,
         modelUsed: modelId,
         title: parsed.title || '英語学習教材',
         summaryJa: parsed.summaryJa || '',
         keyInsightsJa: Array.isArray(parsed.keyInsightsJa) ? parsed.keyInsightsJa : [],
         practiceEnglish: parsed.practiceEnglish || '',
-        sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
+        fullTranslationJa: (parsed.fullTranslationJa || fallbackFullJa || '').trim(),
+        sentences,
         vocabulary: Array.isArray(parsed.vocabulary) ? parsed.vocabulary : [],
         grammar: Array.isArray(parsed.grammar) ? parsed.grammar : [],
         bestScore: null,
@@ -890,7 +885,7 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
       if (!res.ok) throw new Error(`READER_${res.status}`);
       const text = (await res.text()).trim();
       if (text.length < 120) throw new Error('READER_TOO_SHORT');
-      return text.slice(0, 15000);
+      return text.slice(0, 22000);
     } catch {
       throw Object.assign(new Error('URL_FETCH_FAILED'), {
         userMessage:
@@ -1000,6 +995,22 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
   /* ========================================================================
      10. ワークスペース描画 ＆ Web Speech API（iPhone Safari 最適化）
      ======================================================================== */
+  function getFullTranslationText(lesson) {
+    if (!lesson) return '';
+    if (lesson.fullTranslationJa && lesson.fullTranslationJa.trim()) {
+      return lesson.fullTranslationJa.trim();
+    }
+    return (lesson.sentences || []).map((s) => s.ja).filter(Boolean).join('\n');
+  }
+
+  function setInlineFullTranslationOpen(isOpen) {
+    const box = $('practice-japanese-full');
+    const btn = $('btn-toggle-full-ja');
+    box.classList.toggle('hidden', !isOpen);
+    btn.setAttribute('aria-expanded', String(isOpen));
+    btn.textContent = isOpen ? '全文訳を隠す' : '全文訳を表示';
+  }
+
   function renderLesson(lesson) {
     state.currentLesson = lesson;
     $('workspace-section').classList.remove('hidden');
@@ -1008,10 +1019,27 @@ ${rawText ? `【参照テキスト】\n${rawText.slice(0, 12000)}` : ''}`;
     setInlineError('qa-error', '');
 
     $('lesson-source-badge').textContent = lesson.sourceType || 'STUDY';
+
+    const lengthBadge = $('lesson-length-badge');
+    if (lesson.lengthMode && LENGTH_LABELS[lesson.lengthMode]) {
+      lengthBadge.textContent = LENGTH_LABELS[lesson.lengthMode];
+      lengthBadge.classList.remove('hidden');
+    } else {
+      lengthBadge.classList.add('hidden');
+    }
+
     $('active-model-badge').textContent = lesson.modelUsed || getCachedModel() || '自動選択';
     $('lesson-title').textContent = lesson.title;
     $('lesson-summary-ja').textContent = lesson.summaryJa;
     $('practice-english-text').textContent = lesson.practiceEnglish;
+
+    // 全文日本語訳の表示設定（全文翻訳モード時は最初から開いて表示）
+    const fullJa = getFullTranslationText(lesson);
+    $('practice-japanese-full').textContent = fullJa || '（全文訳データがありません）';
+    $('full-translation-text').textContent = fullJa;
+    $('full-translation-box').classList.toggle('hidden', !fullJa);
+    $('btn-toggle-full-ja').classList.toggle('hidden', !fullJa);
+    setInlineFullTranslationOpen(lesson.lengthMode === 'full' && Boolean(fullJa));
 
     const sourceLink = $('lesson-source-link');
     if (lesson.sourceUrl && /^https?:\/\//i.test(lesson.sourceUrl)) {
@@ -1658,11 +1686,13 @@ ${question}`;
   }
 
   function lessonToMarkdown(lesson) {
+    const fullJa = getFullTranslationText(lesson);
     const lines = [
       `# ${lesson.title}`,
       '',
       `- Date: ${lesson.createdAt ? lesson.createdAt.slice(0, 10) : ''}`,
       `- Source: ${lesson.sourceType || ''}${lesson.sourceUrl ? ` (${lesson.sourceUrl})` : ''}`,
+      lesson.lengthMode && LENGTH_LABELS[lesson.lengthMode] ? `- Length: ${LENGTH_LABELS[lesson.lengthMode]}` : '',
       lesson.bestScore !== null ? `- Best Pronunciation Score: ${lesson.bestScore}/100` : '',
       '',
       '## 要約',
@@ -1670,6 +1700,9 @@ ${question}`;
       '',
       '## Practice English',
       lesson.practiceEnglish || '',
+      '',
+      '## 全文の日本語訳',
+      fullJa || '',
       '',
       '## 重要単語帳',
       ...(lesson.vocabulary || []).map((v) => `- **${v.term}** ${v.ipa || ''}: ${v.meaning} — ${v.usage || ''}`),
@@ -1686,7 +1719,7 @@ ${question}`;
 
     const filtered = state.library.filter((item) => {
       if (!query) return true;
-      const haystack = `${item.title} ${item.summaryJa} ${item.practiceEnglish}`.toLowerCase();
+      const haystack = `${item.title} ${item.summaryJa} ${item.practiceEnglish} ${item.fullTranslationJa || ''}`.toLowerCase();
       return haystack.includes(query);
     });
 
@@ -1762,6 +1795,11 @@ ${question}`;
 
   function updateLibraryCountUI() {
     $('library-count-badge').textContent = String(state.library.length);
+  }
+
+  function updateLengthHintUI() {
+    const isFull = getSelectedLengthValue() === 'full';
+    $('length-hint').classList.toggle('hidden', !isFull);
   }
 
   function openModal(id) {
@@ -1849,6 +1887,10 @@ ${question}`;
       });
     });
 
+    document.querySelectorAll('input[name="passage-length"]').forEach((radio) => {
+      radio.addEventListener('change', updateLengthHintUI);
+    });
+
     document.querySelectorAll('.chip[data-preset]').forEach((chip) => {
       chip.addEventListener('click', () => {
         $('theme-input').value = chip.dataset.preset;
@@ -1885,6 +1927,23 @@ ${question}`;
     });
 
     $('btn-generate').addEventListener('click', () => handleGenerateLesson());
+
+    // 全文訳トグル & コピー
+    $('btn-toggle-full-ja').addEventListener('click', () => {
+      const isHidden = $('practice-japanese-full').classList.contains('hidden');
+      setInlineFullTranslationOpen(isHidden);
+    });
+
+    $('btn-copy-full-ja').addEventListener('click', async () => {
+      const text = getFullTranslationText(state.currentLesson);
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('全文の日本語訳をコピーしました');
+      } catch {
+        showToast('コピーに失敗しました');
+      }
+    });
 
     $('btn-tts-play').addEventListener('click', () => {
       if (state.currentLesson?.practiceEnglish) {
@@ -2072,6 +2131,7 @@ ${question}`;
     loadLibrary();
     updateApiStatusUI();
     updateModelDisplayUI();
+    updateLengthHintUI();
 
     $('tts-rate-select').value = String(state.settings.ttsRate || 1.0);
     populateVoices();
